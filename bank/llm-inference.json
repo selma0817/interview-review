@@ -1,0 +1,371 @@
+{
+  "topic": "llm-inference",
+  "questions": [
+    {
+      "id": "llm-inference-z6r3zy",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "hard",
+      "created": "2026-12-16",
+      "question": "Your requests go to Gemini through OpenRouter with explicit caching: one `cache_control` breakpoint ◆ right after a 43-token shared part. You add a per-query line, `detector size estimate: 4.1 mm` (then `3.7 mm`, then `5.2 mm`), just **before** ◆, so everything before ◆ is now 48 tokens and the number is the only difference between queries. Query 1 has written its entry. What does query 2 read from cache?",
+      "answer": "B",
+      "explanation": "A hit needs two things: the bytes match, and the provider wrote an entry at that point. Gemini explicit keeps one entry at the last breakpoint, keyed by one hash over every token before ◆, so a per-query number before ◆ gives every query its own entry: written every time, read never (toy run: read 0, write 48 for each query). A is block-cache thinking: vLLM would read the 44 tokens of matching full blocks. The fix is to put the line after ◆; the model receives the whole prompt either way.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Hosted APIs differ in where entries exist and how long they live",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        },
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Mistake 9: A per-query line must go before the breakpoint, in the shared prefix, to work (mine)",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "You applied vLLM's block matching to Gemini's explicit cache in four rounds (6, 9, 12, 15), expecting the tokens before the size line to be read.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "About 43 tokens: everything before the size line matches query 1, so that part is read"
+        },
+        {
+          "id": "B",
+          "text": "0 tokens: the entry is keyed on all 48 tokens before ◆, so query 2 finds none and writes its own 48-token entry"
+        },
+        {
+          "id": "C",
+          "text": "0 tokens, and it writes only the changed size line, since a cache write is the part that differs"
+        },
+        {
+          "id": "D",
+          "text": "All 48 tokens: the breakpoint sits at the same place, so query 2 reuses query 1's entry"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-n30id2",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "medium",
+      "created": "2026-12-16",
+      "question": "A prompt's K/V is cached. A new prompt changes only its **first** word; every later token is the same and at the same position. For those later tokens, which of their K/V tensors (Qwen2.5-0.5B) still match the cached ones?",
+      "answer": "B",
+      "explanation": "K and V are projections of the token's own hidden state, computed before that layer's attention. At layer 0 they depend on nothing but the token and its position; earlier tokens reach a token only through attention, so from layer 1 on its K/V carry the changed first word. Real run, case B: layer 0 K and V same; layer 1 K differs by up to 1.64 and V by 0.12. A matching layer 0 alone can't be reused: reuse is all layers or nothing.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Why only an exact prefix can be reused",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "In round 2 you said computing a token's K/V needs attention over the earlier tokens.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "None: a token's K/V are computed by attending over the earlier tokens, so they change at layer 0 already"
+        },
+        {
+          "id": "B",
+          "text": "Layer 0's only: K/V are projections of the token's own hidden state, and the change reaches it one layer later"
+        },
+        {
+          "id": "C",
+          "text": "All layers': the later tokens and their positions are unchanged, so their K/V are too"
+        },
+        {
+          "id": "D",
+          "text": "Every layer's except the last: only the final layer mixes in the earlier tokens"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-bl2mo7",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "hard",
+      "created": "2026-12-16",
+      "question": "Qwen2.5 uses RoPE. You run exactly the same tokens again, but their position IDs start at 2 instead of 0 (nothing is added in front; only the positions shift). Compared with the cached run, what changes?",
+      "answer": "B",
+      "explanation": "RoPE rotates K by each token's absolute position and leaves V alone. Only the score q·k depends on the distance between tokens, and every distance is unchanged, so attention and hidden states stay the same and V matches at every layer. But each stored K is rotated by a different angle. Real run, case D: K differs at every layer (max 91.98 at layer 0), V same. C is case C, an insertion, which also adds context.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Why only an exact prefix can be reused",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "In round 6 you said RoPE is relative, so a shifted token's stored K wouldn't change.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "Nothing: RoPE encodes relative position, so the stored K and V are unchanged"
+        },
+        {
+          "id": "B",
+          "text": "K differs at every layer; V is the same at every layer"
+        },
+        {
+          "id": "C",
+          "text": "K and V both differ, from layer 1 on"
+        },
+        {
+          "id": "D",
+          "text": "K differs at layer 0 only; deeper layers are unchanged"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-vnti3c",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "medium",
+      "created": "2026-12-16",
+      "question": "A request hits the prompt cache for its 10,400-token prefix. What work is skipped for those prefix tokens?",
+      "answer": "B",
+      "explanation": "Inside a layer, the only place a token reads earlier tokens is attention, and what it reads is their K/V. Once those are stored for every layer, nothing else about the prefix is needed, so no projection, attention or MLP runs for prefix tokens. Decoding is untouched: each output token is still generated one at a time and costs the same with or without a hit. A is the belief that a hit only saves the K/V matmuls.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "A hit skips the whole prefill of the prefix; decoding costs the same",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        },
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Mistake 3: A cache hit only skips the K/V projection matmuls (mine)",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "In round 10 you said what a hit skips is the K/V projection matrix multiplication.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "Only the K and V projections; attention and the MLP still run for the prefix tokens"
+        },
+        {
+          "id": "B",
+          "text": "All of it, at every layer: later tokens read nothing from the prefix except its K/V"
+        },
+        {
+          "id": "C",
+          "text": "Only layer 0's work; deeper layers still run for the prefix tokens"
+        },
+        {
+          "id": "D",
+          "text": "The prefix's prefill and part of the answer's decoding, so output tokens get cheaper too"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-qga2c8",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "medium",
+      "created": "2026-12-16",
+      "question": "A VLM turns each image into N copies of the placeholder token `<|image_pad|>`, with N set by the image size. Your prefix holds 16 example images that are the same in every query. How should a prefix-cache key tell images apart?",
+      "answer": "C",
+      "explanation": "Two different images of the same size give identical token IDs and identical block keys, so a server keyed on tokens alone would reuse the wrong K/V (A and D fail). A random ID separates different images but also gives the identical example images new keys on every request, so they would never be read from cache (B). vLLM adds a hash of the image content to the extra keys; re-encoding the same picture changes the bytes and misses.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Images enter the key through a content hash",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "In round 7 you proposed tagging each image with a random UID.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "It needn't: different images already produce different tokens"
+        },
+        {
+          "id": "B",
+          "text": "Give each image a random ID when the request is built"
+        },
+        {
+          "id": "C",
+          "text": "Add a hash of the image's bytes to the key of every block holding its placeholders"
+        },
+        {
+          "id": "D",
+          "text": "Add the image's width and height to the key"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-nl2dgs",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "medium",
+      "created": "2026-12-16",
+      "question": "Gemini explicit caching through OpenRouter. Query 1 writes the prefix entry at 0:00. Later queries read it at 1:00, 2:00, 3:00 and 4:00. The next query, with the same prefix, starts at 6:00. What happens?",
+      "answer": "B",
+      "explanation": "Gemini explicit entries live 5 minutes and reads don't extend them, so the entry is gone at 5:00 however often it was read. A is how Anthropic works: every read extends the entry. The entry expired (its time-to-live ran out); eviction is the server dropping unused blocks to reclaim memory. D fails because K/V for a fixed prefix never goes stale; entries expire because they're large and GPU memory is scarce.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "A cache entry is local, short-lived, and readable only after it's written",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        },
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Mistake 12: Cache entries expire to stay fresh (mine)",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "Your definition said expiry isn't refreshed by reads, which holds for Gemini explicit but not for Anthropic.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "pass",
+        "code_run": "n/a"
+      },
+      "type": "single_choice",
+      "options": [
+        {
+          "id": "A",
+          "text": "It hits: each read restarts the 5-minute timer, so the entry lasts until 9:00"
+        },
+        {
+          "id": "B",
+          "text": "It misses and writes again: the entry expired at 5:00, and reads don't extend it"
+        },
+        {
+          "id": "C",
+          "text": "It hits: an entry stays until the server needs the memory"
+        },
+        {
+          "id": "D",
+          "text": "It misses because the K/V went stale and must be recomputed to stay accurate"
+        }
+      ]
+    },
+    {
+      "id": "llm-inference-caruxh",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "hard",
+      "created": "2026-12-16",
+      "question": "In a cmb-vlm draw, query 1 writes ≈10,400 tokens to the cache and reads 0, as expected. Query 2 also reads 0 and writes ≈10,400. List the possible causes and, for each, what in the logs would tell you.",
+      "answer": "1. The prefix isn't identical (per-query text before ◆, unstable serialization, a re-encoded image): `prefix_hash` differs between the queries in `plan.jsonl`.\n2. Sent in parallel, before the entry existed: query 2 started at about the same time as query 1.\n3. The entry expired: query 2 started more than the TTL after query 1's write.\n4. A different machine served it: the upstream provider differs (check this last; inside one provider it's invisible).\nNot the minimum: a prefix too short to cache writes 0, not ≈ the prefix.",
+      "explanation": "A healthy draw: query 1 writes ≈ the prefix and reads 0; every later query reads ≈ the prefix and writes 0.",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "Verifying: read the usage fields, then diagnose a miss",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "In round 17 you found routing and a non-identical prefix but missed both timing causes, and suggested 'below the minimum', which the ≈10,400-token write rules out.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "n/a",
+        "code_run": "n/a"
+      },
+      "rubric": [
+        "non-identical prefix, seen as a different prefix_hash in plan.jsonl",
+        "sent in parallel before the entry existed, seen in the start times",
+        "entry expired, seen as a gap longer than the TTL after query 1's write",
+        "served by a different machine, seen as a different upstream provider",
+        "below the minimum ruled out, since a too-short prefix writes 0"
+      ],
+      "type": "short_answer"
+    },
+    {
+      "id": "llm-inference-ormrym",
+      "version": 1,
+      "topics": [
+        "llm-inference",
+        "llm-apis-prompting",
+        "caching"
+      ],
+      "difficulty": "medium",
+      "created": "2026-12-16",
+      "question": "A toy prefix cache: one word = one token, 4-token blocks, each block's key chained to the previous one.\n\n```python\nimport hashlib\nB = 4  # tokens per block\ndef block_keys(tokens):\n    keys, parent = [], \"\"\n    for i in range(0, len(tokens) // B * B, B):  # full blocks only\n        parent = hashlib.sha256((parent + \"|\" + \" \".join(tokens[i:i + B])).encode()).hexdigest()\n        keys.append(parent)\n    return keys\ncache = set()\ndef tokens_read(prompt):\n    keys = block_keys(prompt.split())\n    read = 0\n    for k in keys:  # walk from block 0\n        if k not in cache:\n            break\n        read += B\n    cache.update(keys)\n    return read\nsystem = \"you judge microbleeds . answer yes or no\"  # 8 tokens\nexamples = \"example one is yes example two is no\"   # 8 tokens\nprint(tokens_read(f\"{system} {examples} query img1\"))\nprint(tokens_read(f\"{system} {examples} query img2\"))\nprint(tokens_read(f\"{system} query img3 {examples}\"))\nprint(tokens_read(f\"please {system} {examples} query img4\"))\n```\n\nWhat four numbers does it print, and why?",
+      "answer": "0, 16, 8, 0.\n1. The cache is empty.\n2. The first 16 tokens (4 full blocks) match; the last 2 tokens form a partial block, which is never cached.\n3. Only the 2 system blocks match; the third block differs, and every key after it chains from a different parent.\n4. One word added at the front changes the first block's key, so every key changes.",
+      "explanation": "Each key hashes the parent's key with the block's tokens, so one key stands for the whole prefix up to the end of its block. A request reads blocks from block 0 until the first key that isn't stored. This is vLLM's automatic prefix caching (16-token blocks there).",
+      "sources": [
+        {
+          "path": "Concepts/LLM/Prompt Caching and Statelessness.md",
+          "heading": "A self-hosted server finds hits with chained block keys",
+          "blob_sha": "7a53fa2dc1306515a5beedec29a42e126402428f",
+          "url": "https://github.com/selma0817/cs-knowledge-base/blob/07c347b26b0157f2f61cb16b4f0453545ddd6931/Concepts/LLM/Prompt%20Caching%20and%20Statelessness.md"
+        }
+      ],
+      "provenance": "You asked how vLLM forms its block keys, and your definition of a chained key left out that only full blocks are cached.",
+      "checks": {
+        "grounded": "pass",
+        "blind_answer": "n/a",
+        "code_run": "pass"
+      },
+      "code_language": "python",
+      "type": "code_reading"
+    }
+  ]
+}
